@@ -66,9 +66,9 @@ transactions into the same Supabase account.
 - **Add categories.** The **Categories** tab lists your expense and income names and can
   add a new one to `categories`. It immediately becomes available in cash-flow and SMS
   review pickers. `Other` exists in both lists as the fallback.
-- **Navigation and feedback.** The bottom bar keeps **Plan / SMS / Ready / Month / Ignored**
-  one tap away in a compact bar with an active-tab pill and counts for pending, ready and
-  ignored messages. The SMS screen has
+- **Navigation and feedback.** Every screen starts with a FinPlannar companion brand header.
+  The bottom bar keeps **Plan / SMS / Ready / Month / Ignored** one tap away with an active
+  icon tile, teal indicator and counts for pending, ready and ignored messages. The SMS screen has
   search and **Load more**, the Scan button shows progress, and **Save selected** asks for
   confirmation. Screen state, filters and scroll position survive rotation, and Back returns
   to SMS review from any other screen.

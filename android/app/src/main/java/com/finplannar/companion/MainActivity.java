@@ -247,18 +247,31 @@ public final class MainActivity extends Activity {
         root.addView(scrollView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        View navDivider = new View(this);
-        navDivider.setBackgroundColor(COLOR_BORDER);
-        root.addView(navDivider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        LinearLayout navAccent = new LinearLayout(this);
+        navAccent.setOrientation(LinearLayout.HORIZONTAL);
+        navAccent.setBackgroundColor(COLOR_BORDER);
+        root.addView(navAccent, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+        View accentLeft = new View(this);
+        accentLeft.setBackgroundColor(COLOR_BORDER);
+        navAccent.addView(accentLeft, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        View accentMark = new View(this);
+        accentMark.setBackgroundColor(COLOR_TEAL);
+        navAccent.addView(accentMark, new LinearLayout.LayoutParams(dp(64),
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        View accentRight = new View(this);
+        accentRight.setBackgroundColor(COLOR_BORDER);
+        navAccent.addView(accentRight, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         bottomNav = new LinearLayout(this);
         bottomNav.setOrientation(LinearLayout.HORIZONTAL);
         bottomNav.setBackgroundColor(COLOR_SURFACE);
         // Keep the tabs clear of the system gesture/navigation area.
-        bottomNav.setPadding(0, dp(4), 0, dp(20));
+        bottomNav.setPadding(dp(8), dp(8), dp(8), dp(20));
         root.addView(bottomNav, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(96)));
         setContentView(root);
 
         selectedMonthDate = defaultSelectedDate();
@@ -346,6 +359,7 @@ public final class MainActivity extends Activity {
         statusView = null;
         summaryView = null;
         content.removeAllViews();
+        addBrandHeader();
         if (!api.isSignedIn()) {
             bottomNav.setVisibility(View.GONE);
             renderAuthScreen();
@@ -389,7 +403,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderAuthScreen() {
-        content.addView(heading("FinPlannar Companion"));
+        content.addView(heading("Welcome back"));
         content.addView(note("Sign in with the same account you use in the FinPlannar web app. "
                 + "SMS messages are read only when you tap Scan SMS."));
         content.addView(note(""));
@@ -1072,6 +1086,56 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------ nav + dashboard
 
+    private void addBrandHeader() {
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.HORIZONTAL);
+        brand.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        brand.setBackground(roundedBackground(COLOR_SURFACE, COLOR_BORDER));
+        brand.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brandParams.bottomMargin = dp(14);
+        brand.setLayoutParams(brandParams);
+
+        TextView mark = new TextView(this);
+        mark.setText("F");
+        mark.setTextColor(COLOR_DARK_TEXT);
+        mark.setTextSize(18f);
+        mark.setTypeface(Typeface.DEFAULT_BOLD);
+        mark.setGravity(android.view.Gravity.CENTER);
+        mark.setBackground(roundedBackground(COLOR_TEAL, COLOR_TEAL));
+        LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+        markParams.rightMargin = dp(12);
+        mark.setLayoutParams(markParams);
+        brand.addView(mark);
+
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView name = new TextView(this);
+        name.setText("FinPlannar");
+        name.setTextColor(COLOR_TEXT);
+        name.setTextSize(16f);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        words.addView(name);
+        TextView tagline = note("C O M P A N I O N   ·   P R I V A T E");
+        tagline.setTextSize(9f);
+        words.addView(tagline);
+        brand.addView(words);
+
+        TextView localBadge = new TextView(this);
+        localBadge.setText("LOCAL FIRST");
+        localBadge.setTextSize(9f);
+        localBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        localBadge.setTextColor(COLOR_TEAL);
+        localBadge.setBackground(roundedBackground(COLOR_SURFACE_2, COLOR_TEAL));
+        localBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
+        brand.addView(localBadge);
+
+        content.addView(brand);
+    }
+
     private void renderBottomNav() {
         bottomNav.removeAllViews();
         long monthStart = startOfCurrentMonthMillis();
@@ -1083,10 +1147,6 @@ public final class MainActivity extends Activity {
         addTab("✓", "Ready", Screen.READY, ready > 0 ? String.valueOf(ready) : "");
         addTab("▦", "Month", Screen.MONTH_VIEW, "");
         addTab("⊘", "Ignored", Screen.IGNORED, ignored > 0 ? String.valueOf(ignored) : "");
-    }
-
-    private void addTab(String icon, String label, Screen target) {
-        addTab(icon, label, target, "");
     }
 
     private void addTab(String icon, String label, final Screen target, String count) {
@@ -1101,20 +1161,20 @@ public final class MainActivity extends Activity {
         tab.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.VERTICAL);
-        pill.setGravity(android.view.Gravity.CENTER);
-        pill.setBackground(roundedBackground(active ? COLOR_SURFACE_3 : COLOR_SURFACE,
-                active ? COLOR_TEAL : Color.TRANSPARENT));
-        pill.setPadding(dp(12), dp(6), dp(12), dp(5));
-        pill.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
         TextView iconView = new TextView(this);
         iconView.setText(icon);
-        iconView.setTextSize(18f);
-        iconView.setTextColor(active ? COLOR_TEAL : COLOR_MUTED);
-        pill.addView(iconView);
+        iconView.setTextSize(17f);
+        iconView.setTypeface(Typeface.DEFAULT_BOLD);
+        iconView.setGravity(android.view.Gravity.CENTER);
+        iconView.setTextColor(active ? COLOR_DARK_TEXT : COLOR_TEXT);
+        iconView.setBackground(roundedBackground(
+                active ? COLOR_TEAL : COLOR_SURFACE_2,
+                active ? COLOR_TEAL : COLOR_BORDER));
+        iconView.setPadding(dp(8), dp(5), dp(8), dp(5));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(42), dp(32));
+        iconParams.bottomMargin = dp(4);
+        iconView.setLayoutParams(iconParams);
+        tab.addView(iconView);
 
         LinearLayout labelRow = new LinearLayout(this);
         labelRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1141,8 +1201,14 @@ public final class MainActivity extends Activity {
             badgeView.setLayoutParams(badgeParams);
             labelRow.addView(badgeView);
         }
-        pill.addView(labelRow);
-        tab.addView(pill);
+        tab.addView(labelRow);
+
+        View indicator = new View(this);
+        indicator.setBackgroundColor(active ? COLOR_TEAL : Color.TRANSPARENT);
+        LinearLayout.LayoutParams indicatorParams = new LinearLayout.LayoutParams(dp(24), dp(2));
+        indicatorParams.topMargin = dp(4);
+        indicator.setLayoutParams(indicatorParams);
+        tab.addView(indicator);
 
         tab.setOnClickListener(new View.OnClickListener() {
             @Override
