@@ -12,8 +12,10 @@ transactions into the same Supabase account.
   messages are never read. Each tap reads up to 50 messages in SMS-id order, so tap
   **Scan SMS** again if the toast says there are more. Older or already-synced messages
   are not re-imported. The numeric cursor is mirrored to Supabase per hashed device, so
-  reinstalling or clearing app data does not make the whole month look new again; re-scanned
-  texts whose date/name/amount/kind already exist as confirmed SMS rows are dismissed.
+  reinstalling or clearing app data does not make the whole month look new again. Restore
+  adopts the furthest cursor across the account's companion installs, clears pending re-scans
+  older than that marker while preserving ignored messages, and dismisses re-scanned texts
+  whose date/name/amount/kind already exist as confirmed SMS rows.
 - **Foreground read.** Only received messages (`type = 1`) are read, and only when you tap
   the button. Each message gets a SHA-256 fingerprint of `sender|date|body`, so re-scans
   cannot create duplicates.

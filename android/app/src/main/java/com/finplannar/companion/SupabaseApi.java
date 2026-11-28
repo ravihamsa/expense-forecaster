@@ -237,10 +237,11 @@ final class SupabaseApi {
     }
 
     /** Durable numeric scan cursor, so reinstalling the companion does not rescan old SMS. */
-    JSONArray fetchScanState(String userId, String deviceKey) throws IOException, JSONException {
-        String path = "/rest/v1/companion_scan_state?select=key,value"
-                + "&user_id=eq." + URLEncoder.encode(userId, "UTF-8")
-                + "&device_key=eq." + URLEncoder.encode(deviceKey, "UTF-8");
+    JSONArray fetchScanState(String userId) throws IOException, JSONException {
+        // Adopt the furthest marker from any of the user's companion installs. The
+        // device key lets callers avoid clearing pending rows for their own scans.
+        String path = "/rest/v1/companion_scan_state?select=device_key,key,value"
+                + "&user_id=eq." + URLEncoder.encode(userId, "UTF-8");
         String response = execute("GET", path, null, true, null);
         return new JSONArray(response);
     }

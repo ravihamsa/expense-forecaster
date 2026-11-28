@@ -2734,6 +2734,41 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static final class RemoteScanState {
+        long lastId;
+        long lastAt;
+        boolean fromAnotherDevice;
+    }
+
+    /** Furthest marker across installs; equal markers prefer this device. */
+    private RemoteScanState readRemoteScanState(JSONArray rows, String currentDevice)
+            throws JSONException {
+        RemoteScanState state = new RemoteScanState();
+        boolean idFromCurrent = false;
+        boolean atFromCurrent = false;
+        for (int index = 0; index < rows.length(); index += 1) {
+            JSONObject row = rows.getJSONObject(index);
+            String key = row.optString("key", "");
+            long value = row.optLong("value", 0);
+            boolean current = currentDevice.equals(row.optString("device_key", ""));
+            if ("last_scan_id".equals(key)
+                    && (value > state.lastId
+                    || (value > 0 && value == state.lastId && current && !idFromCurrent))) {
+                state.lastId = value;
+                idFromCurrent = current;
+            }
+            if ("last_scan_at".equals(key)
+                    && (value > state.lastAt
+                    || (value > 0 && value == state.lastAt && current && !atFromCurrent))) {
+                state.lastAt = value;
+                atFromCurrent = current;
+            }
+        }
+        state.fromAnotherDevice = (state.lastId > 0 && !idFromCurrent)
+                || (state.lastAt > 0 && !atFromCurrent);
+        return state;
+    }
+
     /**
      * Rebuilds the SMS id cursor after local data loss. Remote state is preferred;
      * the newest saved SMS creation time is the fallback for older installs.
@@ -2745,26 +2780,21 @@ public final class MainActivity extends Activity {
         try {
             String userId = api.getUserId();
             String device = deviceKey();
-            JSONArray rows = api.fetchScanState(userId, device);
-            long remoteId = 0;
-            long remoteAt = 0;
-            for (int index = 0; index < rows.length(); index += 1) {
-                JSONObject row = rows.getJSONObject(index);
-                String key = row.optString("key", "");
-                long value = row.optLong("value", 0);
-                if ("last_scan_id".equals(key)) remoteId = value;
-                if ("last_scan_at".equals(key)) remoteAt = value;
-            }
-            if (remoteId > lastId || remoteAt > lastAt) {
-                if (remoteId > lastId) {
-                    lastId = remoteId;
+            long localAt = lastAt;
+            RemoteScanState remote = readRemoteScanState(api.fetchScanState(userId), device);
+            if (remote.lastId > lastId || remote.lastAt > lastAt) {
+                if (remote.lastId > lastId) {
+                    lastId = remote.lastId;
                     db.setLastScanId(lastId);
                 }
-                if (remoteAt > lastAt) {
-                    lastAt = remoteAt;
+                if (remote.lastAt > lastAt) {
+                    lastAt = remote.lastAt;
                     db.setLastScanAt(lastAt);
                 }
                 persistScanState();
+            }
+            if (remote.fromAnotherDevice && remote.lastAt > 0 && remote.lastAt >= localAt) {
+                db.deleteUnsyncedBefore(remote.lastAt);
             }
             if (lastId == 0L) {
                 long cutoff = 0;
@@ -2860,24 +2890,28 @@ public final class MainActivity extends Activity {
             public void run() {
                 try {
                     String userId = api.getUserId();
-                    JSONArray rows = api.fetchScanState(userId, deviceKey());
-                    long remoteId = 0;
-                    long remoteAt = 0;
-                    for (int index = 0; index < rows.length(); index += 1) {
-                        JSONObject row = rows.getJSONObject(index);
-                        String key = row.optString("key", "");
-                        long value = row.optLong("value", 0);
-                        if ("last_scan_id".equals(key)) remoteId = value;
-                        if ("last_scan_at".equals(key)) remoteAt = value;
+                    String device = deviceKey();
+                    long localAt = db.getLastScanAt();
+                    RemoteScanState remote = readRemoteScanState(
+                            api.fetchScanState(userId), device);
+                    if (remote.lastId > db.getLastScanId()) db.setLastScanId(remote.lastId);
+                    if (remote.lastAt > localAt) db.setLastScanAt(remote.lastAt);
+                    persistScanState();
+                    int removed = 0;
+                    if (remote.fromAnotherDevice && remote.lastAt > 0
+                            && remote.lastAt >= localAt) {
+                        removed = db.deleteUnsyncedBefore(remote.lastAt);
                     }
-                    if (remoteId > db.getLastScanId()) db.setLastScanId(remoteId);
-                    if (remoteAt > db.getLastScanAt()) db.setLastScanAt(remoteAt);
                     final int marked = reconcileSyncedCandidates();
+                    final int stale = removed;
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             renderScreen();
-                            if (marked > 0) {
+                            if (stale > 0) {
+                                setStatus("Cleared " + stale
+                                        + " stale re-scanned SMS older than the restored marker");
+                            } else if (marked > 0) {
                                 setStatus("Marked " + marked + " already-saved SMS as handled");
                             }
                         }

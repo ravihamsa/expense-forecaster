@@ -298,6 +298,13 @@ final class CompanionDb extends SQLiteOpenHelper {
                 COL_FINGERPRINT + " = ?", new String[]{fingerprint});
     }
 
+    /** Drop pending re-scans older than a restored marker; keep saved and ignored rows. */
+    int deleteUnsyncedBefore(long cutoffMillis) {
+        SQLiteDatabase db = getWritableDatabase();
+        return db.delete(TABLE_SMS_EVENTS, COL_SYNCED + " = 0 AND " + COL_IGNORED + " = 0 AND "
+                + COL_SMS_DATE + " <= ?", new String[]{String.valueOf(cutoffMillis)});
+    }
+
     int countSynced() {
         return countWhere(COL_SYNCED + " = 1");
     }
