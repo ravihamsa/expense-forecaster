@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.View;
@@ -45,8 +46,11 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -292,6 +296,7 @@ public final class MainActivity extends Activity {
         renderScreen();
         loadAccounts();
         loadCategories();
+        restoreCompanionState();
     }
 
     @Override
@@ -421,6 +426,7 @@ public final class MainActivity extends Activity {
                                     renderScreen();
                                     loadAccounts();
                                     loadCategories();
+                                    restoreCompanionState();
                                 }
                             });
                         } catch (final Exception error) {
@@ -2561,7 +2567,6 @@ public final class MainActivity extends Activity {
     private void runScan() {
         if (scanning) return;
         final long monthStart = startOfCurrentMonthMillis();
-        final long lastId = db.getLastScanId();
         final ContentResolver resolver = getContentResolver();
         scanning = true;
         renderScreen();
@@ -2570,6 +2575,7 @@ public final class MainActivity extends Activity {
             public void run() {
                 try {
                     SmsScanner scanner = new SmsScanner(resolver);
+                    long lastId = bootstrapScanCursor(scanner);
                     TransactionParser parser = new TransactionParser(db);
                     List<SmsItem> messages = scanner.scanSince(
                             monthStart, lastId, SCAN_BATCH_LIMIT);
@@ -2592,15 +2598,21 @@ public final class MainActivity extends Activity {
                         if (maxDate > 0) {
                             db.setLastScanAt(maxDate);
                         }
+                        persistScanState();
                     }
+                    int alreadySaved = reconcileSyncedCandidates();
                     final int count = inserted;
                     final int read = messages.size();
+                    final int handled = alreadySaved;
                     final boolean hasMore = read >= SCAN_BATCH_LIMIT;
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             String result = "Read " + read + " current-month messages, "
                                     + count + " new candidates";
+                            if (handled > 0) {
+                                result += ", " + handled + " already saved";
+                            }
                             if (hasMore) {
                                 result += " — tap Scan again for the next batch";
                             }
@@ -2618,6 +2630,198 @@ public final class MainActivity extends Activity {
                             renderScreen();
                             setStatus("Scan failed: " + message(error));
                             toast("Scan failed: " + message(error));
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private String deviceKey() {
+        String androidId = Settings.Secure.getString(
+                getContentResolver(), Settings.Secure.ANDROID_ID);
+        String source = valueOr(androidId, "finplannar-android");
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(source.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte value : digest) {
+                hex.append(Character.forDigit((value >> 4) & 0x0F, 16));
+                hex.append(Character.forDigit(value & 0x0F, 16));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException error) {
+            return source;
+        }
+    }
+
+    /** Best-effort mirror of the local cursor; scanning still works without the table. */
+    private void persistScanState() {
+        if (!api.isSignedIn()) return;
+        try {
+            String userId = api.getUserId();
+            String device = deviceKey();
+            api.upsertScanState(userId, device, "last_scan_id", db.getLastScanId());
+            api.upsertScanState(userId, device, "last_scan_at", db.getLastScanAt());
+        } catch (Exception ignored) {
+            // Remote history is a recovery aid, not a requirement for scanning.
+        }
+    }
+
+    /**
+     * Rebuilds the SMS id cursor after local data loss. Remote state is preferred;
+     * the newest saved SMS creation time is the fallback for older installs.
+     */
+    private long bootstrapScanCursor(SmsScanner scanner) {
+        long lastId = db.getLastScanId();
+        long lastAt = db.getLastScanAt();
+        if (!api.isSignedIn()) return lastId;
+        try {
+            String userId = api.getUserId();
+            String device = deviceKey();
+            JSONArray rows = api.fetchScanState(userId, device);
+            long remoteId = 0;
+            long remoteAt = 0;
+            for (int index = 0; index < rows.length(); index += 1) {
+                JSONObject row = rows.getJSONObject(index);
+                String key = row.optString("key", "");
+                long value = row.optLong("value", 0);
+                if ("last_scan_id".equals(key)) remoteId = value;
+                if ("last_scan_at".equals(key)) remoteAt = value;
+            }
+            if (remoteId > lastId || remoteAt > lastAt) {
+                if (remoteId > lastId) {
+                    lastId = remoteId;
+                    db.setLastScanId(lastId);
+                }
+                if (remoteAt > lastAt) {
+                    lastAt = remoteAt;
+                    db.setLastScanAt(lastAt);
+                }
+                persistScanState();
+            }
+            if (lastId == 0L) {
+                long cutoff = 0;
+                JSONArray flows = api.fetchCashFlows(userId);
+                for (int index = 0; index < flows.length(); index += 1) {
+                    JSONObject row = flows.getJSONObject(index);
+                    if (!"sms".equals(row.optString("source", ""))) continue;
+                    String created = row.optString("created_at", "");
+                    if (created.isEmpty()) continue;
+                    try {
+                        cutoff = Math.max(cutoff, Instant.parse(created).toEpochMilli());
+                    } catch (Exception ignored) {
+                        // Older rows may have no usable timestamp.
+                    }
+                }
+                if (cutoff > 0) {
+                    long derivedId = scanner.maxIdBefore(cutoff);
+                    if (derivedId > 0) {
+                        lastId = derivedId;
+                        db.setLastScanId(lastId);
+                        db.setLastScanAt(cutoff);
+                        persistScanState();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Remote state is a recovery aid; local scanning remains authoritative.
+        }
+        return lastId;
+    }
+
+    private static String signatureText(String value) {
+        return valueOr(value, "").trim().replaceAll("\\s+", " ")
+                .toLowerCase(Locale.getDefault());
+    }
+
+    private static String transactionSignature(
+            String date, String name, double amount, String kind) {
+        return valueOr(date, "") + "|" + signatureText(name) + "|"
+                + String.format(Locale.US, "%.2f", Math.abs(amount)) + "|"
+                + ("income".equals(kind) ? "income" : "expense");
+    }
+
+    /** Hide re-scanned texts that already have a confirmed Supabase row. */
+    private int reconcileSyncedCandidates() {
+        if (!api.isSignedIn()) return 0;
+        int marked = 0;
+        try {
+            String userId = api.getUserId();
+            YearMonth month = YearMonth.now();
+            HashSet<String> signatures = new HashSet<String>();
+            JSONArray flows = api.fetchCashFlows(userId);
+            for (int index = 0; index < flows.length(); index += 1) {
+                JSONObject row = flows.getJSONObject(index);
+                if (!"sms".equals(row.optString("source", ""))) continue;
+                signatures.add(transactionSignature(row.optString("start_date", ""),
+                        row.optString("name", ""), row.optDouble("amount", 0),
+                        row.optString("kind", "")));
+            }
+            JSONArray actuals = api.fetchActuals(userId,
+                    month.atDay(1).toString(), month.atEndOfMonth().toString());
+            for (int index = 0; index < actuals.length(); index += 1) {
+                JSONObject row = actuals.getJSONObject(index);
+                if (!"sms".equals(row.optString("source", ""))) continue;
+                signatures.add(transactionSignature(row.optString("date", ""),
+                        row.optString("name", ""), row.optDouble("amount", 0),
+                        row.optString("kind", "")));
+            }
+            long monthStart = startOfCurrentMonthMillis();
+            List<Candidate> candidates = new ArrayList<Candidate>();
+            candidates.addAll(db.pendingCandidates(monthStart, 0));
+            candidates.addAll(db.reviewedCandidates(monthStart));
+            for (Candidate candidate : candidates) {
+                if (candidate.synced) continue;
+                String signature = transactionSignature(dateOf(candidate.smsDate),
+                        candidate.name, candidate.amount, candidate.kind);
+                if (signatures.contains(signature)) {
+                    db.markSynced(candidate.fingerprint);
+                    marked += 1;
+                }
+            }
+        } catch (Exception ignored) {
+            // If Supabase is unavailable, leave the local queue untouched.
+        }
+        return marked;
+    }
+
+    /** Restore the durable cursor and suppress already-saved rows after sign-in. */
+    private void restoreCompanionState() {
+        if (!api.isSignedIn()) return;
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String userId = api.getUserId();
+                    JSONArray rows = api.fetchScanState(userId, deviceKey());
+                    long remoteId = 0;
+                    long remoteAt = 0;
+                    for (int index = 0; index < rows.length(); index += 1) {
+                        JSONObject row = rows.getJSONObject(index);
+                        String key = row.optString("key", "");
+                        long value = row.optLong("value", 0);
+                        if ("last_scan_id".equals(key)) remoteId = value;
+                        if ("last_scan_at".equals(key)) remoteAt = value;
+                    }
+                    if (remoteId > db.getLastScanId()) db.setLastScanId(remoteId);
+                    if (remoteAt > db.getLastScanAt()) db.setLastScanAt(remoteAt);
+                    final int marked = reconcileSyncedCandidates();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            renderScreen();
+                            if (marked > 0) {
+                                setStatus("Marked " + marked + " already-saved SMS as handled");
+                            }
+                        }
+                    });
+                } catch (final Exception error) {
+                    // Older projects may not have the scan-state table yet.
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            renderScreen();
                         }
                     });
                 }

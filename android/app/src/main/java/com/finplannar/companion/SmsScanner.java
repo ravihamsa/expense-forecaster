@@ -67,6 +67,22 @@ final class SmsScanner {
         return items;
     }
 
+    /** Highest inbox id at or before a cutoff, used to rebuild a lost scan cursor. */
+    long maxIdBefore(long millis) {
+        Cursor cursor = resolver.query(INBOX_URI, new String[]{BaseColumns._ID},
+                "type = 1 AND date <= ?", new String[]{String.valueOf(millis)},
+                BaseColumns._ID + " DESC");
+        if (cursor == null) {
+            return 0L;
+        }
+        try {
+            int idIndex = cursor.getColumnIndexOrThrow(BaseColumns._ID);
+            return cursor.moveToFirst() ? cursor.getLong(idIndex) : 0L;
+        } finally {
+            cursor.close();
+        }
+    }
+
     /** Stable identity used for on-device deduplication of imported messages. */
     static String fingerprint(SmsItem item) {
         return fingerprint(item.sender, item.smsDate, item.body);

@@ -11,7 +11,9 @@ transactions into the same Supabase account.
 - **Current month only.** Scans start at midnight on the 1st of the current month; older
   messages are never read. Each tap reads up to 50 messages in SMS-id order, so tap
   **Scan SMS** again if the toast says there are more. Older or already-synced messages
-  are not re-imported.
+  are not re-imported. The numeric cursor is mirrored to Supabase per hashed device, so
+  reinstalling or clearing app data does not make the whole month look new again; re-scanned
+  texts whose date/name/amount/kind already exist as confirmed SMS rows are dismissed.
 - **Foreground read.** Only received messages (`type = 1`) are read, and only when you tap
   the button. Each message gets a SHA-256 fingerprint of `sender|date|body`, so re-scans
   cannot create duplicates.
@@ -89,13 +91,15 @@ cp gradle.properties.example gradle.properties
 `gradle.properties` is gitignored. `app/build.gradle.kts` exposes these values as
 `BuildConfig.SUPABASE_URL` / `BuildConfig.SUPABASE_ANON_KEY` (empty by default).
 
-`cash_flows` and `actuals` are pre-existing tables; `accounts`, `categories` and
-`vendor_rules` (with per-user RLS) are defined in `supabase/schema.sql` too. Re-run that
-schema, or the shorter `supabase/migrations/002_multi_accounts.sql`, in the Supabase SQL
-editor before first use. It adds the `source` column used by the SMS tag, text-id defaults
-for accounts/categories, and the default category lists. If `vendor_rules` is missing,
-cash flows and actuals still save; only the vendor-rule upsert fails. Retrying that row
-reuses the stored flow id, so it will not create a duplicate cash flow.
+`cash_flows` and `actuals` are pre-existing tables; `accounts`, `categories`,
+`vendor_rules` and `companion_scan_state` (with per-user RLS) are defined in
+`supabase/schema.sql` too. Re-run that schema, or the shorter migration files, in the
+Supabase SQL editor before first use. Run `supabase/migrations/007_companion_scan_state.sql`
+to restore the SMS history marker after app reinstalls. It stores only a hashed device key
+and numeric provider state — never SMS bodies, senders or parsed transaction details. If
+`vendor_rules` is missing, cash flows and actuals still save; only the vendor-rule upsert
+fails. Retrying that row reuses the stored flow id, so it will not create a duplicate cash
+flow.
 
 ### Upgrading an older build
 
