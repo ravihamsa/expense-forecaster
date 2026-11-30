@@ -33,6 +33,10 @@ transactions into the same Supabase account.
   editable fields. You can change amount/name/kind/category/account, return a row to SMS
   review, or ignore it. **Ignored SMS** lists parser-dismissed messages and lets you
   un-ignore them so they come back for review.
+- **Manual expenses.** Tap **Record expense** on the SMS screen when a payment has no SMS.
+  Vendor, amount, category and paid-from account are written directly to `actuals` with
+  `source = 'manual'`; no cash flow is created, so it stays a recorded spend and never
+  turns into a new planned budget. This form does not use `READ_SMS`.
 - **Existing tables.** Confirmed rows go to `cash_flows` (as `one_time`) and `actuals`
   (with the same `flowId-epochMillis` event key the web app uses). Both rows carry
   `source = 'sms'`, so the web app can filter them under **SMS** and remove them with

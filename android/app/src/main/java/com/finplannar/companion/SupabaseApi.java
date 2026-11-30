@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Minimal Supabase client built on HttpURLConnection + org.json only.
@@ -366,6 +367,31 @@ final class SupabaseApi {
         // on_conflict keeps a retry idempotent if a later step (e.g. vendor rule) failed.
         execute("POST", "/rest/v1/actuals?on_conflict=user_id,event_key", payload,
                 true, "resolution=merge-duplicates,return=representation");
+    }
+
+    /**
+     * Records a manually entered expense. No cash flow is created: unlike an old
+     * manual cash flow, a direct actual stays a recorded spend and never becomes
+     * a new planned budget in the web app.
+     */
+    void insertManualExpense(String userId, String vendor, double amount, String category,
+                             String account, String dateYyyyMmDd)
+            throws IOException, JSONException {
+        JSONObject payload = new JSONObject();
+        payload.put("user_id", userId);
+        payload.put("event_key", "manual-" + UUID.randomUUID().toString());
+        payload.put("cash_flow_id", JSONObject.NULL);
+        payload.put("date", dateYyyyMmDd);
+        payload.put("name", vendor);
+        payload.put("category", valueOr(category, "Other"));
+        payload.put("kind", "expense");
+        payload.put("amount", Math.abs(amount));
+        payload.put("account", valueOr(account, "bank"));
+        payload.put("source", "manual");
+        payload.put("note", "Added from companion");
+
+        execute("POST", "/rest/v1/actuals?on_conflict=user_id,event_key", payload,
+                true, "return=minimal");
     }
 
     // -------------------------------------------------------------- vendor rules

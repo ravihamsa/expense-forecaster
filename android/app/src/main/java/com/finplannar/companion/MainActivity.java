@@ -16,7 +16,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.Window;
@@ -105,7 +107,8 @@ public final class MainActivity extends Activity {
     };
 
     private enum Screen {
-        SCAN, DASHBOARD, CASH_FLOWS, CATEGORIES, MONTH_VIEW, IGNORED, READY, CATEGORY_SPENDS
+        SCAN, DASHBOARD, CASH_FLOWS, CATEGORIES, MONTH_VIEW, IGNORED, READY,
+        CATEGORY_SPENDS, MANUAL_EXPENSE
     }
 
     private static final class AccountOption {
@@ -173,6 +176,12 @@ public final class MainActivity extends Activity {
     private LinearLayout bottomNav;
     private Button scanButton;
     private boolean scanning;
+    private boolean savingManualExpense;
+    private String manualVendor = "";
+    private String manualAmount = "";
+    private String manualCategory = "Other";
+    private String manualAccount = "bank";
+    private String manualStatus = "";
     private String selectedMonthDate = "";
     private String ignoredQuery = "";
     private String smsQuery = "";
@@ -298,6 +307,12 @@ public final class MainActivity extends Activity {
             smsQuery = valueOr(savedInstanceState.getString("smsQuery"), "");
             smsVisibleLimit = savedInstanceState.getInt("smsLimit", VISIBLE_CANDIDATE_LIMIT);
             monthFilter = valueOr(savedInstanceState.getString("monthFilter"), "all");
+            manualVendor = valueOr(savedInstanceState.getString("manualVendor"), "");
+            manualAmount = valueOr(savedInstanceState.getString("manualAmount"), "");
+            manualCategory = valueOr(savedInstanceState.getString("manualCategory"), "Other");
+            manualAccount = valueOr(savedInstanceState.getString("manualAccount"), "bank");
+            manualStatus = valueOr(savedInstanceState.getString("manualStatus"), "");
+            savingManualExpense = savedInstanceState.getBoolean("savingManualExpense", false);
             categorySpendCategory = valueOr(
                     savedInstanceState.getString("categorySpendCategory"), "");
             categorySpendBudget = savedInstanceState.getDouble("categorySpendBudget", 0);
@@ -321,6 +336,12 @@ public final class MainActivity extends Activity {
         outState.putString("smsQuery", smsQuery);
         outState.putInt("smsLimit", smsVisibleLimit);
         outState.putString("monthFilter", monthFilter);
+        outState.putString("manualVendor", manualVendor);
+        outState.putString("manualAmount", manualAmount);
+        outState.putString("manualCategory", manualCategory);
+        outState.putString("manualAccount", manualAccount);
+        outState.putString("manualStatus", manualStatus);
+        outState.putBoolean("savingManualExpense", savingManualExpense);
         outState.putString("categorySpendCategory", categorySpendCategory);
         outState.putDouble("categorySpendBudget", categorySpendBudget);
         super.onSaveInstanceState(outState);
@@ -330,6 +351,10 @@ public final class MainActivity extends Activity {
     public void onBackPressed() {
         if (screen == Screen.CATEGORY_SPENDS) {
             goTo(Screen.DASHBOARD);
+            return;
+        }
+        if (screen == Screen.MANUAL_EXPENSE) {
+            goTo(Screen.SCAN);
             return;
         }
         if (screen == Screen.SCAN) {
@@ -387,6 +412,9 @@ public final class MainActivity extends Activity {
                 break;
             case READY:
                 renderReadyScreen();
+                break;
+            case MANUAL_EXPENSE:
+                renderManualExpenseScreen();
                 break;
             default:
                 renderMainScreen();
@@ -498,6 +526,12 @@ public final class MainActivity extends Activity {
         content.addView(actions);
 
         LinearLayout tools = navRow();
+        tools.addView(choiceButton("Record expense", new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                goTo(Screen.MANUAL_EXPENSE);
+            }
+        }));
         tools.addView(choiceButton("Review ready", new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -562,6 +596,147 @@ public final class MainActivity extends Activity {
                 }
             }));
         }
+    }
+
+    private void renderManualExpenseScreen() {
+        content.addView(heading("Record expense"));
+        content.addView(note("Add a spend you made even when no SMS arrived. It syncs as a recorded expense for today."));
+
+        final EditText vendor = textField("Vendor name", manualVendor);
+        vendor.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                manualVendor = text.toString();
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+            }
+        });
+        content.addView(vendor);
+
+        final EditText amount = textField("Amount", manualAmount);
+        amount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amount.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                manualAmount = text.toString();
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+            }
+        });
+        content.addView(amount);
+
+        content.addView(note("Category"));
+        final Spinner category = stringSpinner(expenseCategoryOptions.toArray(new String[0]), manualCategory);
+        category.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                manualCategory = String.valueOf(parent.getItemAtPosition(position));
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        content.addView(category);
+
+        content.addView(note("Paid from"));
+        final Spinner account = accountSpinner(manualAccount);
+        account.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                manualAccount = String.valueOf(parent.getItemAtPosition(position));
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        content.addView(account);
+
+        Button save = button(savingManualExpense ? "Saving…" : "Save expense", new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onSaveManualExpenseClicked();
+            }
+        });
+        save.setEnabled(!savingManualExpense);
+        content.addView(save);
+        content.addView(button("Back to SMS review", new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                goTo(Screen.SCAN);
+            }
+        }));
+        statusView = note(manualStatus.isEmpty()
+                ? "No SMS permission is used for this form."
+                : manualStatus);
+        content.addView(statusView);
+    }
+
+    private void onSaveManualExpenseClicked() {
+        if (savingManualExpense) return;
+        final String vendor = manualVendor.trim();
+        final double amountValue = parseAmount(manualAmount);
+        final String userId = api.getUserId();
+        if (userId.isEmpty()) {
+            toast("Please sign in again");
+            return;
+        }
+        if (vendor.isEmpty()) {
+            toast("Enter a vendor name");
+            return;
+        }
+        if (amountValue <= 0) {
+            toast("Enter an amount greater than zero");
+            return;
+        }
+        final String category = valueOr(manualCategory, "Other");
+        final String account = valueOr(manualAccount, "bank");
+        savingManualExpense = true;
+        manualStatus = "Saving expense…";
+        renderScreen();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    api.insertManualExpense(userId, vendor, amountValue, category,
+                            account, dateOf(System.currentTimeMillis()));
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            savingManualExpense = false;
+                            manualVendor = "";
+                            manualAmount = "";
+                            manualStatus = "Saved " + vendor + " · " + money(amountValue);
+                            toast("Expense saved");
+                            renderScreen();
+                        }
+                    });
+                } catch (final Exception error) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            savingManualExpense = false;
+                            manualStatus = "Could not save expense: " + message(error);
+                            toast(manualStatus);
+                            renderScreen();
+                        }
+                    });
+                }
+            }
+        });
     }
 
     private void showSmsMenu(View anchor) {
