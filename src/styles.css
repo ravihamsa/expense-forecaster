@@ -935,7 +935,51 @@ p { margin: 0; }
 .goal-details span { color: var(--muted); font-size: 11px; }
 .goal-details strong { font-size: 13px; }
 .goal-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
-.goal-actions { margin-top: auto; justify-content: space-between; }
+.goal-actions { margin-top: auto; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.goal-type-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.goal-type-pill { padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.goal-type-emergency { color: #6ee7c0; background: rgba(45, 212, 167, 0.12); border: 1px solid rgba(45, 212, 167, 0.25); }
+.goal-type-goal { color: #a6c5ff; background: rgba(122, 167, 255, 0.12); border: 1px solid rgba(122, 167, 255, 0.25); }
+.goal-projection-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.goal-projection-strip > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+}
+.goal-projection-strip span { color: var(--muted); font-size: 10.5px; }
+.goal-projection-strip strong { font-size: 13px; }
+.deposit-list { display: flex; flex-direction: column; border-top: 1px solid var(--border-soft); }
+.deposit-row {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+.deposit-row:last-child { border-bottom: 0; }
+.deposit-row > span:first-child { color: var(--muted); }
+.deposit-row > span:last-child { display: flex; gap: 8px; justify-content: flex-end; }
+.deposit-row-recorded { opacity: 0.55; }
+.auto-plan-table { display: flex; flex-direction: column; border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; }
+.auto-plan-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.5fr) repeat(3, minmax(72px, 1fr));
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+.auto-plan-row:last-child { border-bottom: 0; }
+.auto-plan-row-head { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+.auto-plan-row > span:first-child { font-weight: 600; }
+.auto-plan-row > span:not(:first-child) { text-align: right; font-family: 'DM Sans', sans-serif; }
+.auto-plan-highlight { color: var(--teal); font-weight: 700; }
 
 .actual-list { display: flex; flex-direction: column; }
 .actual-row {

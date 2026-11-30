@@ -5,7 +5,7 @@ import {
   matchBudgetActuals,
   standaloneActualEventId,
 } from './budgets'
-import { fundAccountGoalId, goalFundAccountId } from './goals'
+import { fundAccountGoalId, goalDeposits, goalFundAccountId } from './goals'
 import { monthKey, monthYearLabel } from './format'
 import { occurrencesInMonth } from './schedule'
 import type {
@@ -231,6 +231,27 @@ export function simulate(data: AppData, options: SimulationOptions = DEFAULT_OPT
     const alreadySaved = Math.max(0, Number(goal.current_amount) || 0)
     const recorded = recordedFundTotals.get(goal.id) ?? 0
     accountBalances[accountId] = Math.max(0, alreadySaved - recorded)
+  })
+
+  // Dated one-off deposits are plans until they are recorded as transfers.
+  const plannedDepositsByMonth = new Map<string, {
+    id: string
+    date: string
+    amount: number
+    fromAccount: string
+  }[]>()
+  fundAccounts.forEach((goal) => {
+    goalDeposits(goal).forEach((deposit) => {
+      if (deposit.recorded) return
+      const offset = monthOffset(deposit.date, from)
+      if (!Number.isInteger(offset) || offset < 0 || offset >= horizon) return
+      const amount = Math.max(0, Number(deposit.amount) || 0)
+      if (amount <= 0) return
+      const key = `${goal.id}|${offset}`
+      const rows = plannedDepositsByMonth.get(key) ?? []
+      rows.push({ id: deposit.id, date: deposit.date, amount, fromAccount: deposit.from_account })
+      plannedDepositsByMonth.set(key, rows)
+    })
   })
   const openingTotal = Object.values(accountBalances).reduce((sum, value) => sum + value, 0)
 
@@ -623,22 +644,46 @@ export function simulate(data: AppData, options: SimulationOptions = DEFAULT_OPT
     }
 
     // Savings-fund contributions are planned transfers: they leave spendable
-    // cash and grow the fund, without changing total net worth.
+    // cash and grow the fund, without changing total net worth. Dated deposits
+    // use their own date; the monthly amount still lands on the 1st.
     const savingsEvents: SavingsEvent[] = []
     let savingsContributions = 0
     for (const [fundAccount, goal] of fundAccounts) {
-      const monthly = Math.max(0, Number(goal.monthly_contribution) || 0)
       const target = Math.max(0, Number(goal.target_amount) || 0)
       const fundBalance = accountBalances[fundAccount] ?? 0
-      const remaining = Math.max(0, target - fundBalance)
-      if (monthly <= 0 || remaining <= 0) continue
       const recorded = recordedFundByMonth.get(`${goal.id}|${i}`) ?? 0
-      const planned = Math.min(
-        Math.max(0, monthly - recorded),
-        Math.max(0, remaining - recorded),
-      )
+      const capacity = Math.max(0, target - fundBalance - recorded)
+      if (capacity <= 0.005) continue
+
+      let remainingCapacity = capacity
+      for (const deposit of plannedDepositsByMonth.get(`${goal.id}|${i}`) ?? []) {
+        const planned = Math.min(deposit.amount, remainingCapacity)
+        if (planned <= 0.005) continue
+        const source = deposit.fromAccount && deposit.fromAccount !== fundAccount
+          ? deposit.fromAccount
+          : accountBalances.bank !== undefined ? 'bank' : 'cash'
+        if (source === fundAccount) continue
+        addDelta(deltas, source, -planned)
+        addDelta(deltas, fundAccount, planned)
+        remainingCapacity -= planned
+        savingsContributions += planned
+        savingsEvents.push({
+          id: `savings-deposit-${deposit.id}`,
+          goalId: goal.id,
+          name: `${goal.name} · deposit`,
+          amount: planned,
+          date: deposit.date,
+          from_account: source,
+          to_account: fundAccount,
+          source: 'deposit',
+        })
+      }
+
+      const monthly = Math.max(0, Number(goal.monthly_contribution) || 0)
+      const planned = Math.min(monthly, remainingCapacity)
       if (planned <= 0.005) continue
       const source = accountBalances.bank !== undefined ? 'bank' : 'cash'
+      if (source === fundAccount) continue
       addDelta(deltas, source, -planned)
       addDelta(deltas, fundAccount, planned)
       savingsContributions += planned
@@ -650,6 +695,7 @@ export function simulate(data: AppData, options: SimulationOptions = DEFAULT_OPT
         date: dayInMonth(year, month, 1),
         from_account: source,
         to_account: fundAccount,
+        source: 'monthly',
       })
     }
 

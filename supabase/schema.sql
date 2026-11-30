@@ -296,6 +296,8 @@ create table if not exists public.goals (
   target_date char(7),
   monthly_contribution numeric(14, 2) not null default 0 check (monthly_contribution >= 0),
   note text not null default '',
+  kind text not null default 'goal' check (kind in ('emergency', 'goal')),
+  deposits jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
 

@@ -1,6 +1,6 @@
 import { budgetKey } from './budgets'
 import { defaultCategories, defaultCategoryId } from './categories'
-import { goalFundAccountId } from './goals'
+import { goalDeposits, goalFundAccountId, isEmergencyGoal, withGoalDefaults } from './goals'
 import { planBudgetOnlyMigration, type BudgetOnlyMigration } from './migrate'
 import { toDateInputValue } from './schedule'
 import { isSupabaseConfigured, supabase } from './supabaseClient'
@@ -422,14 +422,26 @@ function normalizeData(data: AppData): AppData {
       name: budget.name ?? '',
       cash_flow_id: budget.cash_flow_id ?? null,
     })),
-    goals: (raw.goals ?? []).map((goal) => ({
-      ...goal,
-      target_amount: Number(goal.target_amount) || 0,
-      current_amount: Number(goal.current_amount) || 0,
-      monthly_contribution: Number(goal.monthly_contribution) || 0,
-      target_date: goal.target_date ?? null,
-      note: goal.note ?? '',
-    })),
+    goals: (raw.goals ?? []).map((goal) => {
+      const withDefaults = withGoalDefaults(goal)
+      return {
+        ...withDefaults,
+        target_amount: Number(withDefaults.target_amount) || 0,
+        current_amount: Number(withDefaults.current_amount) || 0,
+        monthly_contribution: Number(withDefaults.monthly_contribution) || 0,
+        target_date: goal.target_date ?? null,
+        note: goal.note ?? '',
+        deposits: withDefaults.deposits!.map((deposit) => ({
+          ...deposit,
+          id: deposit.id || makeId(),
+          date: deposit.date || '',
+          amount: Math.max(0, Number(deposit.amount) || 0),
+          from_account: deposit.from_account || 'bank',
+          note: deposit.note ?? '',
+          recorded: Boolean(deposit.recorded),
+        })),
+      }
+    }),
     vendorRules: (raw.vendorRules ?? []).map((rule) => ({
       ...rule,
       vendor_name: rule.vendor_name ?? '',
@@ -1314,7 +1326,7 @@ export async function deleteBudget(user: AuthUser, id: string): Promise<void> {
 
 export async function upsertGoal(user: AuthUser, input: GoalInput): Promise<Goal> {
   const row: Goal = {
-    ...input,
+    ...withGoalDefaults({ ...input, id: '', user_id: user.id }),
     target_amount: Math.max(0, Number(input.target_amount) || 0),
     current_amount: Math.max(0, Number(input.current_amount) || 0),
     monthly_contribution: Math.max(0, Number(input.monthly_contribution) || 0),
@@ -1326,7 +1338,20 @@ export async function upsertGoal(user: AuthUser, input: GoalInput): Promise<Goal
     void _id
     void _created
     const { data, error } = await supabase.from('goals').insert(insertRow).select().single()
-    if (error) throw error
+    if (error) {
+      if (!isMissingSchemaObject(error.code)) throw error
+      // Older projects can still create basic funds until migration 008 runs.
+      const { kind: _kind, deposits: _deposits, ...legacyRow } = insertRow as Record<string, unknown>
+      void _kind
+      void _deposits
+      const { data: legacyData, error: legacyError } = await supabase
+        .from('goals')
+        .insert(legacyRow)
+        .select()
+        .single()
+      if (legacyError) throw legacyError
+      return ensureNumbers(legacyData as unknown as Record<string, unknown>) as unknown as Goal
+    }
     return ensureNumbers(data as unknown as Record<string, unknown>) as unknown as Goal
   }
   await updateLocal(user, (current) => ({ ...current, goals: [row, ...current.goals] }))
@@ -1336,7 +1361,21 @@ export async function upsertGoal(user: AuthUser, input: GoalInput): Promise<Goal
 export async function updateGoal(user: AuthUser, id: string, patch: Partial<GoalInput>): Promise<void> {
   if (usingSupabase && supabase) {
     const { error } = await supabase.from('goals').update(patch).eq('id', id).eq('user_id', user.id)
-    if (error) throw error
+    if (error) {
+      if (!isMissingSchemaObject(error.code)) throw error
+      const { kind: _kind, deposits, ...legacyPatch } = patch as Record<string, unknown>
+      void _kind
+      if (deposits !== undefined) {
+        throw new Error('Run supabase/migrations/008_goal_planning.sql before scheduling deposits.')
+      }
+      const { error: legacyError } = await supabase
+        .from('goals')
+        .update(legacyPatch)
+        .eq('id', id)
+        .eq('user_id', user.id)
+      if (legacyError) throw legacyError
+      return
+    }
     return
   }
   await updateLocal(user, (data) => ({
@@ -1416,11 +1455,50 @@ export async function contributeToGoal(
   }))
 }
 
+/** Record a scheduled deposit as a real transfer and mark the plan complete. */
+export async function recordGoalDeposit(
+  user: AuthUser,
+  goalId: string,
+  depositId: string,
+  fromAccount?: string,
+): Promise<void> {
+  const current = await loadData(user)
+  const goal = current.goals.find((entry) => entry.id === goalId)
+  if (!goal) throw new Error('That savings fund no longer exists.')
+  const deposit = goalDeposits(goal).find((entry) => entry.id === depositId)
+  if (!deposit) throw new Error('That deposit no longer exists.')
+  if (deposit.recorded) throw new Error('That deposit was already recorded.')
+
+  // Check the planning column before moving any money, so an un-migrated
+  // project cannot leave a transfer behind with a still-pending deposit.
+  if (usingSupabase && supabase) {
+    const { error } = await supabase
+      .from('goals')
+      .update({ deposits: goalDeposits(goal) })
+      .eq('id', goalId)
+      .eq('user_id', user.id)
+    if (error) {
+      if (isMissingSchemaObject(error.code)) {
+        throw new Error('Run supabase/migrations/008_goal_planning.sql before recording deposits.')
+      }
+      throw error
+    }
+  }
+
+  await contributeToGoal(user, goalId, deposit.amount, fromAccount || deposit.from_account || 'bank')
+  const deposits = goalDeposits(goal).map((entry) => (
+    entry.id === depositId ? { ...entry, recorded: true } : entry
+  ))
+  await updateGoal(user, goalId, { deposits })
+}
+
 /** Turn a savings fund into a real planned spend with a linked cash flow. */
 export async function moveGoalToBudget(user: AuthUser, id: string, input: BudgetInput): Promise<Budget> {
   const current = await loadData(user)
-  if (!current.goals.some((goal) => goal.id === id)) {
-    throw new Error('That savings fund no longer exists.')
+  const goal = current.goals.find((entry) => entry.id === id)
+  if (!goal) throw new Error('That savings fund no longer exists.')
+  if (isEmergencyGoal(goal)) {
+    throw new Error('Emergency funds stay in Savings funds and cannot become a planned spend.')
   }
   const budget = await addBudget(user, input)
   try {

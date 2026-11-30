@@ -171,6 +171,18 @@ export interface Budget {
   created_at?: string
 }
 
+export type GoalKind = 'emergency' | 'goal'
+
+/** A future one-off transfer into a savings fund. */
+export interface GoalDeposit {
+  id: string
+  date: string
+  amount: number
+  from_account: string
+  note: string
+  recorded: boolean
+}
+
 export interface Goal {
   id: string
   user_id: string
@@ -180,6 +192,10 @@ export interface Goal {
   target_date: string | null
   monthly_contribution: number
   note: string
+  /** Emergency funds are protected from being moved into Planned spends. */
+  kind?: GoalKind
+  /** Future dated contributions, in addition to the monthly contribution. */
+  deposits?: GoalDeposit[]
   created_at?: string
 }
 
@@ -349,6 +365,7 @@ export interface SavingsEvent {
   date: string
   from_account: string
   to_account: string
+  source?: 'monthly' | 'deposit'
 }
 
 export interface MonthProjection {
@@ -454,6 +471,7 @@ export interface AppActions {
   updateGoal(id: string, patch: Partial<NewGoal>): Promise<void>
   deleteGoal(id: string): Promise<void>
   contributeToGoal(id: string, amount: number, fromAccount?: string): Promise<void>
+  recordGoalDeposit(id: string, depositId: string, fromAccount?: string): Promise<void>
   moveGoalToBudget(id: string, input: NewBudget): Promise<void>
   upsertActual(input: NewActual): Promise<void>
   deleteActual(id: string): Promise<void>

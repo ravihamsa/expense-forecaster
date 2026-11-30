@@ -30,7 +30,7 @@ you can try everything immediately — data is stored in that browser only.
   - Delete offers **just this date** (skips one occurrence, with a restore chip) or **whole entry** (deletes the underlying recurring cash flow). For expected monthly income the choices are **just this month** or **from this month onward**.
   - Recorded actuals are shown with a check on the calendar chip and feed budgets and the Actual vs plan page.
 - Budgets with monthly, yearly and one-time allocations. Monthly limits can roll forward; dated allocations count only recorded actuals, so a future plan is never shown as spent. Future-dated expense cash flows appear as allocations too, and actual amounts can only be recorded on or after the planned date.
-- Savings funds: target, current savings, monthly contribution and target month. Monthly contributions appear in Cash flow and Month preview as net-neutral transfers into the fund, reducing spendable cash without changing net worth. Actual contributions are recorded as balanced transfers.
+- Savings funds: target, current savings, monthly contribution, target month and fund type. **Auto plan** suggests a monthly contribution from each target date and the average forecast surplus, funding emergency funds first. Dated one-time deposits appear in the forecast as planned fund transfers and can be recorded later as balanced transfers. Monthly contributions and fund balances stay visible in Cash flow, Month preview and Funding view; they reduce spendable cash without changing net worth. Emergency funds are protected from being moved into Planned spends.
 - Planned vs actual: record the real amount for any forecast occurrence from the calendar or the Actual vs plan page, or import a CSV with `date,name,amount` columns. Only rows that match a planned occurrence are imported.
 - Loans with original amount, outstanding balance, interest rate, EMI, due day and tenure.
   - amortisation-based payoff estimates
@@ -74,7 +74,9 @@ Open http://localhost:5173. Without a `.env.local` file you will be in local dem
    [`supabase/migrations/003_budget_periods.sql`](supabase/migrations/003_budget_periods.sql)
    adds monthly/yearly/one-time budget columns, and
    [`supabase/migrations/004_budget_cash_flows.sql`](supabase/migrations/004_budget_cash_flows.sql)
-   links each planned spend to its cash-flow entry. All migration files are safe to re-run.
+   links each planned spend to its cash-flow entry, and
+    [`supabase/migrations/008_goal_planning.sql`](supabase/migrations/008_goal_planning.sql)
+    adds fund types and scheduled deposits. All migration files are safe to re-run.
 3. Copy `.env.example` to `.env.local` and fill in your project URL and anon public key:
 
    ```bash
