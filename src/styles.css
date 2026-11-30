@@ -399,6 +399,15 @@ p { margin: 0; }
 .bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .bulk-bar > span { flex: 1; min-width: 140px; font-size: 12px; font-weight: 600; }
 .bulk-bar select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
+.plan-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 13px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface-2); }
+.plan-summary strong { font-size: 13px; }
+.plan-summary span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.repeat-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.repeat-option { display: flex; flex-direction: column; gap: 5px; text-align: left; padding: 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-2); color: var(--text); cursor: pointer; }
+.repeat-option:hover { border-color: var(--teal); }
+.repeat-option-active { border-color: var(--teal); background: rgba(45, 212, 167, 0.08); box-shadow: inset 0 0 0 1px rgba(45, 212, 167, 0.25); }
+.repeat-option strong { font-size: 13px; }
+.repeat-option span { color: var(--muted-2); font-size: 11.5px; line-height: 1.45; }
 .filter-tabs { display: inline-flex; gap: 3px; padding: 4px; border-radius: 10px; background: #0b1720; border: 1px solid var(--border); }
 .filter-tabs button { border: 0; background: transparent; color: var(--muted); padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: 600; }
 .filter-tabs button.filter-active { background: var(--surface-3); color: var(--text); }
@@ -1085,5 +1094,7 @@ p { margin: 0; }
   .calendar-day-head > span:first-child { width: 18px; height: 18px; font-size: 11px; }
   .modal-backdrop { padding: 10px; }
   .modal-head, .modal-body { padding-left: 18px; padding-right: 18px; }
+  .repeat-options { grid-template-columns: 1fr; }
+  .plan-summary { flex-direction: column; align-items: flex-start; gap: 4px; }
   .toast { left: 16px; right: 16px; bottom: 16px; }
 }

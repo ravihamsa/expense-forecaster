@@ -107,6 +107,11 @@ export default function App() {
       await refresh(user)
       notify(message)
     }
+    const runQuiet = async (operation: () => Promise<void>) => {
+      if (!user) return
+      await operation()
+      await refresh(user)
+    }
     return {
       saveProfile: (patch) => run(() => api.saveProfile(user!, patch), 'Settings saved.'),
       addCategory: (input) => run(() => api.addCategory(user!, input).then(() => undefined), 'Category added.'),
@@ -131,6 +136,8 @@ export default function App() {
       deleteBudgetMove: (id) => run(() => api.deleteBudgetMove(user!, id), 'Original date restored.'),
       upsertCashFlowSkip: (input) => run(() => api.upsertCashFlowSkip(user!, input).then(() => undefined), 'Entry skipped for this date.'),
       deleteCashFlowSkip: (id) => run(() => api.deleteCashFlowSkip(user!, id), 'Entry restored.'),
+      // Bulk plan creation reports its own created/skipped summary.
+      addBudget: (input) => runQuiet(() => api.addBudget(user!, input).then(() => undefined)),
       upsertBudget: (input) => run(() => api.upsertBudget(user!, input).then(() => undefined), 'Plan saved.'),
       updateBudget: (id, patch) => run(() => api.updateBudget(user!, id, patch), 'Plan updated.'),
       deleteBudget: (id) => run(() => api.deleteBudget(user!, id), 'Plan removed.'),

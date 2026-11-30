@@ -446,6 +446,7 @@ export interface AppActions {
   deleteBudgetMove(id: string): Promise<void>
   upsertCashFlowSkip(input: NewCashFlowSkip): Promise<void>
   deleteCashFlowSkip(id: string): Promise<void>
+  addBudget(input: NewBudget): Promise<void>
   upsertBudget(input: NewBudget): Promise<void>
   updateBudget(id: string, patch: Partial<NewBudget>): Promise<void>
   deleteBudget(id: string): Promise<void>

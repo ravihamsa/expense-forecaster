@@ -1,4 +1,4 @@
-import type { Actual, AppData, Budget, BudgetPeriod, FlowEvent, MonthProjection } from './types'
+import type { Actual, AppData, Budget, BudgetPeriod, FlowEvent, MonthProjection, NewBudget } from './types'
 
 const LEGACY_START_DATE = '1970-01-01'
 
@@ -47,15 +47,19 @@ export interface BudgetStatus {
   periodLabel: string
 }
 
-export function budgetPeriod(budget: Budget): BudgetPeriod {
+export function budgetPeriod(budget: { period?: BudgetPeriod | null }): BudgetPeriod {
   return budget.period === 'yearly' || budget.period === 'one_time' ? budget.period : 'monthly'
 }
 
-export function budgetStartDate(budget: Budget): string {
+export function budgetStartDate(budget: { start_date?: string | null }): string {
   return budget.start_date || LEGACY_START_DATE
 }
 
-export function budgetKey(budget: Budget): string {
+export function budgetKey(budget: {
+  category: string
+  period?: BudgetPeriod | null
+  start_date?: string | null
+}): string {
   return `${budget.category}|${budgetPeriod(budget)}|${budgetStartDate(budget)}`
 }
 
@@ -68,6 +72,19 @@ export function budgetPeriodLabel(budget: Budget): string {
   if (period === 'yearly') return `Yearly · from ${budgetStartDate(budget).slice(0, 7)}`
   if (period === 'one_time') return `One-time · ${budgetStartDate(budget)}`
   return budget.rollover ? 'Monthly · rollover' : 'Monthly'
+}
+
+/** Build a planned spend from a recorded expense, using its date as the recurrence anchor. */
+export function budgetFromActual(actual: Actual, period: BudgetPeriod): NewBudget {
+  return {
+    category: actual.category?.trim() || 'Other',
+    name: (actual.name ?? '').trim(),
+    monthly_limit: Math.round(Math.max(0, Number(actual.amount) || 0) * 100) / 100,
+    rollover: false,
+    period,
+    start_date: actual.date,
+    cash_flow_id: null,
+  }
 }
 
 function dateKey(date: Date): string {

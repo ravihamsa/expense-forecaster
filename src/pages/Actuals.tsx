@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from 'react'
-import { CheckCircle2, FileSpreadsheet, Plus, Search, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, FileSpreadsheet, Plus, Repeat, Search, Trash2, Upload } from 'lucide-react'
 import CategoryBadge from '../components/CategoryBadge'
 import Modal from '../components/Modal'
 import { actualFromEvent, parseActualCsv } from '../lib/actuals'
+import { budgetFromActual, budgetKey } from '../lib/budgets'
 import { categoryIconKey } from '../lib/categories'
 import { isSmsImport } from '../lib/data'
 import { formatDate, formatMoney } from '../lib/format'
 import { toDateInputValue } from '../lib/schedule'
-import type { AppActions, AppData, FlowEvent, Simulation } from '../lib/types'
+import type { AppActions, AppData, BudgetPeriod, FlowEvent, Simulation } from '../lib/types'
 
 interface Props {
   data: AppData
@@ -19,6 +20,12 @@ interface Props {
 
 type Filter = 'all' | 'income' | 'expense' | 'sms'
 type Sort = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc' | 'name-asc'
+
+const recurrenceOptions: { value: BudgetPeriod; label: string; detail: string }[] = [
+  { value: 'monthly', label: 'Monthly', detail: 'Repeats every month from the expense date.' },
+  { value: 'yearly', label: 'Annually', detail: 'Repeats in this month every year.' },
+  { value: 'one_time', label: 'One-time / ad-hoc', detail: 'Creates a single plan on the expense date.' },
+]
 
 export default function Actuals({ data, actions, simulation, currency, onNotify }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
@@ -32,6 +39,8 @@ export default function Actuals({ data, actions, simulation, currency, onNotify 
   const [sortBy, setSortBy] = useState<Sort>('date-desc')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [bulkCategory, setBulkCategory] = useState('')
+  const [planModal, setPlanModal] = useState(false)
+  const [planPeriod, setPlanPeriod] = useState<BudgetPeriod>('monthly')
   const fileRef = useRef<HTMLInputElement>(null)
 
   const events = useMemo(() => simulation.months.flatMap((month) => month.events), [simulation.months])
@@ -89,6 +98,7 @@ export default function Actuals({ data, actions, simulation, currency, onNotify 
   const selectedExpenses = data.actuals.filter(
     (actual) => selectedIds.has(actual.id) && actual.kind === 'expense',
   )
+  const selectedTotal = selectedExpenses.reduce((sum, actual) => sum + actual.amount, 0)
   const allExpensesSelected = expenseRows.length > 0
     && expenseRows.every((actual) => selectedIds.has(actual.id))
 
@@ -173,6 +183,46 @@ export default function Actuals({ data, actions, simulation, currency, onNotify 
       setBulkCategory('')
     } catch (caught) {
       onNotify(caught instanceof Error ? caught.message : 'Could not update these expenses.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openPlanModal() {
+    setPlanPeriod('monthly')
+    setPlanModal(true)
+  }
+
+  async function createPlans() {
+    if (!selectedExpenses.length || busy) return
+    const existingKeys = new Set((data.budgets ?? []).map(budgetKey))
+    let created = 0
+    let skipped = 0
+    try {
+      setBusy(true)
+      for (const actual of selectedExpenses) {
+        const plan = budgetFromActual(actual, planPeriod)
+        const key = budgetKey(plan)
+        if (existingKeys.has(key)) {
+          skipped += 1
+          continue
+        }
+        await actions.addBudget(plan)
+        existingKeys.add(key)
+        created += 1
+      }
+      const summary = [
+        created ? `${created} planned spend${created === 1 ? '' : 's'} created.` : '',
+        skipped ? `${skipped} duplicate${skipped === 1 ? '' : 's'} skipped.` : '',
+      ].filter(Boolean).join(' ')
+      onNotify(summary || 'All selected expenses already have matching plans.')
+      setSelectedIds(new Set())
+      setPlanModal(false)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'Could not create these planned spends.'
+      onNotify(created
+        ? `${created} planned spend${created === 1 ? '' : 's'} created before the error: ${message}`
+        : message)
     } finally {
       setBusy(false)
     }
@@ -321,6 +371,9 @@ export default function Actuals({ data, actions, simulation, currency, onNotify 
         {selectedExpenses.length > 0 && (
           <div className="bulk-bar">
             <span>{selectedExpenses.length} expense{selectedExpenses.length === 1 ? '' : 's'} selected</span>
+            <button className="btn btn-primary btn-small" disabled={busy} onClick={openPlanModal}>
+              <Repeat size={14} /> Mark as repeated plan
+            </button>
             <select
               aria-label="New category for selected expenses"
               value={bulkCategory}
@@ -414,6 +467,45 @@ export default function Actuals({ data, actions, simulation, currency, onNotify 
           <div className="dialog-actions">
             <button className="btn btn-outline btn-small" onClick={() => setModal(false)}>Cancel</button>
             <button className="btn btn-primary btn-small" disabled={busy} onClick={() => void save()}>Save actual</button>
+          </div>
+        </Modal>
+      )}
+
+      {planModal && (
+        <Modal
+          title="Mark selected expenses as planned spends"
+          subtitle="Choose how these recorded expenses should repeat in your plan."
+          onClose={() => setPlanModal(false)}
+        >
+          <div className="form-stack">
+            <div className="plan-summary">
+              <strong>{selectedExpenses.length} expense{selectedExpenses.length === 1 ? '' : 's'} selected</strong>
+              <span>{formatMoney(selectedTotal, currency)} total</span>
+            </div>
+            <div className="repeat-options" role="radiogroup" aria-label="Repeat interval">
+              {recurrenceOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={planPeriod === option.value}
+                  className={`repeat-option ${planPeriod === option.value ? 'repeat-option-active' : ''}`}
+                  onClick={() => setPlanPeriod(option.value)}
+                >
+                  <strong>{option.label}</strong>
+                  <span>{option.detail}</span>
+                </button>
+              ))}
+            </div>
+            <p className="helper-text">
+              Each expense creates its own plan. Plans with the same category, interval and start date are skipped.
+            </p>
+          </div>
+          <div className="dialog-actions">
+            <button className="btn btn-outline btn-small" onClick={() => setPlanModal(false)}>Cancel</button>
+            <button className="btn btn-primary btn-small" disabled={busy} onClick={() => void createPlans()}>
+              Create {planPeriod === 'one_time' ? 'plans' : 'repeated plans'}
+            </button>
           </div>
         </Modal>
       )}
